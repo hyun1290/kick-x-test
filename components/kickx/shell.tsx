@@ -20,6 +20,7 @@ const links = [
   { href: "/community/clubs", label: "구단 커뮤니티" },
   { href: "/draw", label: "선수 뽑기" },
   { href: "/shop", label: "포인트 상점" },
+  { href: "/arena", label: "PvP 아레나" },
 ];
 const utility = [
   { href: "/missions", label: "미션" },
