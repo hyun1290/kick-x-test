@@ -60,6 +60,26 @@ do $$declare m jsonb;m2 jsonb;r jsonb;st jsonb;uid uuid:='00000000-0000-0000-000
  perform pg_temp.arena_error('select public.kickx_arena_reserve(''00000000-0000-0000-0000-000000008103'',gen_random_uuid(),''balanced'')','ARENA_INCOMPLETE_SQUAD');
 end $$;
 reset role;
+-- Reward policy is frozen when a match starts; compact full replay bodies independently of lifetime rewards.
+do $$declare uid uuid:='00000000-0000-0000-0000-000000008102';m jsonb;r jsonb;i integer;d date:=(clock_timestamp()at time zone'Asia/Seoul')::date;begin
+ for i in 1..23 loop
+  insert into kickx_private.arena_matches(user_id,opponent_id,request_id,day,ordinal,state,reward_on,reward_amount,result,home_goals,away_goals,outcome,reward,opponent_name,finished_at,created_at)
+  values(uid,'00000000-0000-0000-0000-000000008101',gen_random_uuid(),d-1-(i-1)/10,1+(i-1)%10,'complete','win',3,'{"oldReplay":true}',0,0,'draw',0,'old match',clock_timestamp()-i*interval'1 hour',clock_timestamp()-i*interval'1 hour');
+ end loop;
+ m:=public.kickx_arena_reserve(uid,gen_random_uuid(),'counter',null);
+ update kickx_private.arena_settings set reward_on='play';
+ r:=jsonb_set(jsonb_set(pg_temp.arena_result((m->>'id')::uuid,0,0),'{home,id}',to_jsonb(uid::text)),'{away,id}','"00000000-0000-0000-0000-000000008101"');
+ perform pg_temp.arena_assert(public.kickx_arena_finish(uid,(m->>'id')::uuid,r)->>'reward'='0','Policy changes must not change an already reserved reward');
+ m:=public.kickx_arena_reserve(uid,gen_random_uuid(),'counter',null);
+ r:=jsonb_set(jsonb_set(pg_temp.arena_result((m->>'id')::uuid,0,0),'{home,id}',to_jsonb(uid::text)),'{away,id}','"00000000-0000-0000-0000-000000008101"');
+ perform pg_temp.arena_assert(public.kickx_arena_finish(uid,(m->>'id')::uuid,r)->>'reward'='3','An explicit participation policy grants exactly three');
+ perform pg_temp.arena_assert((select count(*)from kickx_private.arena_matches where user_id=uid and result is not null)=20,'Only twenty full replay bodies are retained');
+ perform pg_temp.arena_assert((select count(*)from kickx_private.arena_matches where user_id=uid)=25,'Replay compaction must retain recent summaries');
+ perform pg_temp.arena_assert(not exists(select 1 from kickx_private.arena_matches where user_id=uid and state='complete'and snapshot is not null),'Completed matches must not retain raw snapshot duplicates');
+ update kickx_private.arena_settings set reward_on='win';
+ insert into kickx_private.arena_days(user_id,day,attempts)values('00000000-0000-0000-0000-000000008103',d-1,10);
+ perform pg_temp.arena_assert(public.kickx_arena_state('00000000-0000-0000-0000-000000008103')->>'used'='0','Yesterday quota must not leak into today');
+end $$;
 -- Invalid ownership or duplicated positions cannot become an eligible opponent.
 delete from public.holdings where user_id='00000000-0000-0000-0000-000000008102'and player_id='arena-player-11';
 select pg_temp.arena_assert(public.kickx_arena_state('00000000-0000-0000-0000-000000008101')->>'opponents'='0','A sold starter invalidates the saved deck immediately');

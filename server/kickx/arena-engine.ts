@@ -1,5 +1,5 @@
 /** Deterministic football simulation. Only the server chooses and persists its seed. */
-import {ARENA_VERSION,arenaLeadership,type ArenaAttributes,type ArenaRawTeam,type ArenaTeam,type ArenaPlayer,type ArenaResult,type ArenaEvent,type ArenaSide,type ArenaRating,type ArenaMatchStats,type ArenaTactic}from '../../lib/kickx/arena';
+import {ARENA_VERSION,arenaTeamAttributes,type ArenaAttributes,type ArenaRawTeam,type ArenaTeam,type ArenaPlayer,type ArenaResult,type ArenaEvent,type ArenaSide,type ArenaRating,type ArenaMatchStats,type ArenaTactic}from '../../lib/kickx/arena';
 const clamp=(n:number,lo:number,hi:number)=>Math.max(lo,Math.min(hi,n));
 const round=(n:number,p=1)=>Math.round(n*10**p)/10**p;
 const mean=(ns:number[])=>ns.length?ns.reduce((a,b)=>a+b,0)/ns.length:50;
@@ -32,9 +32,7 @@ export function buildArenaTeam(raw:ArenaRawTeam):ArenaTeam{
  const captain=players.find(p=>p.id===raw.captain)??[...players].sort((a,b)=>b.overall-a.overall||a.slot-b.slot)[0];captain.captain=true;
  let links=0;
  for(let i=0;i<players.length;i++)for(let j=i+1;j<players.length;j++)if(players[i].clubId&&players[i].clubId===players[j].clubId)links++;
- const chemistry=Math.min(8,Math.floor(links/2)),leadership=arenaLeadership(captain.overall);
- const weight=(key:keyof ArenaAttributes,weights:Record<string,number>)=>round(clamp(players.reduce((sum,p)=>sum+p.attributes[key]*weights[p.position],0)/players.reduce((sum,p)=>sum+weights[p.position],0)+chemistry*.3+leadership,25,99));
- const attributes:ArenaAttributes={attack:weight('attack',{GK:0,DF:.12,MF:.6,FW:1}),creation:weight('creation',{GK:.05,DF:.2,MF:1,FW:.5}),control:weight('control',{GK:.2,DF:.65,MF:1,FW:.4}),defense:weight('defense',{GK:.2,DF:1,MF:.5,FW:.12}),keeping:round(players.find(p=>p.position==='GK')!.attributes.keeping+leadership*.5)};
+ const chemistry=Math.min(8,Math.floor(links/2)),attributes=arenaTeamAttributes(players,chemistry,captain.id);
  return{id:raw.id,nickname:raw.nickname,avatar:raw.avatar,formation:raw.formation,tactic:raw.tactic in {balanced:1,possession:1,press:1,counter:1}?raw.tactic:'balanced',captain:captain.id,players,attributes,overall:round(mean(Object.values(attributes))),chemistry,links};
 }
 const beats:Record<ArenaTactic,ArenaTactic|null>={balanced:null,possession:'counter',press:'possession',counter:'press'};

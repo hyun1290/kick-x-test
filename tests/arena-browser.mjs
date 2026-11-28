@@ -12,8 +12,8 @@ const mock=loadTs('../server/kickx/mock-data.ts',{'server-only':{},'@/lib/kickx/
 const base='http://localhost:3117',server=spawn(process.execPath,['node_modules/next/dist/bin/next','start','-H','localhost','-p','3117'],{stdio:'ignore',env:{...process.env,KICKX_DATABASE_ENABLED:'false'}});
 const errors=[],checks=[];let browser;
 try{
- for(let i=0;i<45;i++){try{if((await fetch(base)).ok)break;}catch{}if(i===44)throw Error('Arena test server did not start');await new Promise(r=>setTimeout(r,500));}
- await mkdir('test-artifacts',{recursive:true});browser=await chromium.launch({executablePath:process.env.KICKX_CHROMIUM_PATH||undefined});
+ for(let i=0;i<45;i++){try{if((await fetch(base+'/arena',{signal:AbortSignal.timeout(2000)})).ok)break;}catch{}if(i===44)throw Error('Arena test server did not start');await new Promise(r=>setTimeout(r,500));}
+ await mkdir('test-artifacts',{recursive:true});browser=await chromium.launch({executablePath:process.env.KICKX_CHROMIUM_PATH||undefined,args:JSON.parse(process.env.KICKX_CHROMIUM_ARGS||'[]')});
  for(const width of[320,390,768,1440]){
   let platform=structuredClone({...mock.mockPublicData(),session:mock.mockSession,member:mock.mockMemberData()});
   const home=arenaTeam(platform.session.userId),away=arenaTeam('00000000-0000-0000-0000-000000007702');home.nickname='나의 스쿼드';away.nickname='상대 감독';
@@ -42,6 +42,7 @@ try{
    return route.fulfill({json:{status:'ready',data:{items:[],catalog:[],inventory:{},loadout:{},attendance:[],unclaimedDaily:[],daily:{items:[]},weekly:{items:[]}}}});
   });
   const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
+  console.log(`Checking arena at ${width}px`);
   await page.goto(base+'/arena',{waitUntil:'networkidle'});await page.locator('.arena-lineup-player').last().waitFor();
   assert.equal(await page.locator('.arena-lineup-player').count(),11);
   const nav=await page.locator('.main-nav a').allTextContents();assert.equal(nav[nav.indexOf('포인트 상점')+1],'PvP 아레나');

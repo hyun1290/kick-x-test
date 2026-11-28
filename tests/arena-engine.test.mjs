@@ -34,6 +34,11 @@ test('tactic advantages form a soft cycle without a guaranteed winner',()=>{
  assert(engine.tacticEdge('press','possession')>0);assert(engine.tacticEdge('counter','press')>0);assert(engine.tacticEdge('possession','counter')>0);
  for(const a of Object.keys(arena.ARENA_TACTICS))for(const b of Object.keys(arena.ARENA_TACTICS))assert.equal(engine.tacticEdge(a,b)+engine.tacticEdge(b,a),0);
 });
+test('both managers may own the same players without mixing individual match ratings',()=>{
+ const home=arenaTeam('home'),away={...structuredClone(home),id:'away'},result=game('shared-roster',home,away);
+ for(const side of['home','away'])assert.equal(result.ratings[side].reduce((sum,p)=>sum+p.goals,0),result.score[side]);
+ assert.equal(result.ratings.home.length,11);assert.equal(result.ratings.away.length,11);
+});
 test('five hundred simulations reconcile score, shots, saves, cards, timelines and player ratings',()=>{
  let upsets=0,homeWins=0,goals=0;
  for(let n=0;n<500;n++){

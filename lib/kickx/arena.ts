@@ -30,10 +30,15 @@ export function arenaTier(points:number){return points>=1500?'다이아':points>
 export const WEATHER_LABELS={clear:'맑음 · 표준 잔디',rain:'빗속의 승부 · 볼 컨트롤 주의',night:'야간 경기 · 조명 아래의 집중력'};
 export const OUTCOME_LABELS={win:'승리',draw:'무승부',loss:'패배'};
 export const arenaLeadership=(overall:number)=>Math.max(-.8,Math.min(1.8,(overall-50)/25));
+export function arenaTeamAttributes(players:ArenaPlayer[],chemistry:number,captain:string|null):ArenaAttributes{
+ const leader=players.find(p=>p.id===captain)??players[0],leadership=arenaLeadership(leader.overall);
+ const cap=(n:number)=>Math.round(Math.max(25,Math.min(99,n))*10)/10;
+ const weight=(key:keyof ArenaAttributes,weights:Record<string,number>)=>cap(players.reduce((sum,p)=>sum+p.attributes[key]*weights[p.position],0)/players.reduce((sum,p)=>sum+weights[p.position],0)+chemistry*.3+leadership);
+ return{attack:weight('attack',{GK:0,DF:.12,MF:.6,FW:1}),creation:weight('creation',{GK:.05,DF:.2,MF:1,FW:.5}),control:weight('control',{GK:.2,DF:.65,MF:1,FW:.4}),defense:weight('defense',{GK:.2,DF:1,MF:.5,FW:.12}),keeping:cap((players.find(p=>p.position==='GK')?.attributes.keeping??50)+leadership*.5)};
+}
 export function previewArenaCaptain(team:ArenaTeam,captain:string|null):ArenaTeam{
  const next=team.players.find(p=>p.id===captain),old=team.players.find(p=>p.id===team.captain);
  if(!next||!old||next.id===old.id)return team;
- const delta=arenaLeadership(next.overall)-arenaLeadership(old.overall),attributes={...team.attributes};
- for(const key of Object.keys(attributes)as(keyof ArenaAttributes)[])attributes[key]=Math.round(Math.max(25,Math.min(99,attributes[key]+delta*(key==='keeping'?.5:1)))*10)/10;
+ const attributes=arenaTeamAttributes(team.players,team.chemistry,next.id);
  return{...team,captain:next.id,players:team.players.map(p=>({...p,captain:p.id===next.id})),attributes,overall:Math.round(Object.values(attributes).reduce((n,x)=>n+x,0)/5*10)/10};
 }
