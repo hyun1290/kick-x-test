@@ -31,12 +31,12 @@ insert into public.football_match_stats(player_id,fixture_id,team_id,stats)
 select 'arena-player-1','arena-fixture-'||i,'arena-club',jsonb_build_object('minutes_played',case when i=7 then'"90"'::jsonb else'90'::jsonb end,'goals',i,'accurate_pass',80,'total_pass',100,'total_shots',1200000,'fouls',-1,'big_chance_missed','bad')from generate_series(1,7)i;
 insert into public.performance_results(player_id,fixture_id,score,status,rule_version,input_hash,position,breakdown,warnings)
 select 'arena-player-1','arena-fixture-'||i,5,'ready','report-v3','arena-hash-'||i,'GK','{}','[]'from generate_series(1,7)i;
-do $declare p jsonb;begin
+do $$declare p jsonb;begin
  p:=kickx_private.arena_team('00000000-0000-0000-0000-000000008101')#>'{players,0}';
  perform pg_temp.arena_assert(p->>'appearances'='5'and p->>'minutes'='450','Only the latest five numeric-minute appearances qualify');
  perform pg_temp.arena_assert(p#>>'{stats,goals}'='20'and p#>>'{stats,completed}'='400','Numeric metrics must retain their exact recent sums');
  perform pg_temp.arena_assert(p#>'{stats,shots}'='null'::jsonb and p#>'{stats,fouls}'='null'::jsonb and p#>'{stats,bigMiss}'='null'::jsonb,'Out-of-range, negative and string metrics must remain missing');
-end $;
+end $$;
 set local role anon;
 select pg_temp.arena_error('select public.kickx_arena_state(''00000000-0000-0000-0000-000000008101'')','42501');
 reset role;
@@ -101,3 +101,4 @@ select pg_temp.arena_assert(public.kickx_arena_state('00000000-0000-0000-0000-00
 do $$declare f text;begin foreach f in array array['4-3-3','4-4-2','4-2-3-1','4-3-1-2','4-2-2-2','4-3-2-1','4-1-4-1','4-1-2-3','4-5-1','4-4-1-1','4-2-4','3-5-2','3-4-3','3-4-1-2','3-4-2-1','3-2-4-1','5-3-2','5-4-1','5-2-3']loop
  perform pg_temp.arena_assert(kickx_private.arena_positions(f)=kickx_private.formation_positions(f),'Formation/slot rules must match existing squads');end loop;end $$;
 rollback;
+
