@@ -23,6 +23,20 @@ create function pg_temp.arena_result(id uuid,h integer,a integer)returns jsonb l
  'events','[{"minute":0,"kind":"kickoff","side":null}]'::jsonb||coalesce((select jsonb_agg(jsonb_build_object('minute',i*3,'kind','goal','side','home'))from generate_series(1,h)i),'[]')||coalesce((select jsonb_agg(jsonb_build_object('minute',i*3,'kind','goal','side','away'))from generate_series(1,a)i),'[]')||'[{"minute":45,"kind":"half","side":null},{"minute":93,"kind":"full","side":null}]'::jsonb,
  'story','{"comeback":false,"upset":false,"hatTrick":false}'::jsonb,'reward',99999)
 $$;
+-- Recent-stat decoding keeps the newest five valid numeric appearances.
+insert into public.teams(id,name,league_id)values('arena-other-club','상대 구단','bsd-1');
+insert into public.fixtures(id,league_id,home_team_id,away_team_id,starts_at,status)
+select 'arena-fixture-'||i,'bsd-1','arena-club','arena-other-club','2026-01-01T12:00:00Z'::timestamptz+i*interval'1 day','FT'from generate_series(1,7)i;
+insert into public.football_match_stats(player_id,fixture_id,team_id,stats)
+select 'arena-player-1','arena-fixture-'||i,'arena-club',jsonb_build_object('minutes_played',case when i=7 then'"90"'::jsonb else'90'::jsonb end,'goals',i,'accurate_pass',80,'total_pass',100,'total_shots',1200000,'fouls',-1,'big_chance_missed','bad')from generate_series(1,7)i;
+insert into public.performance_results(player_id,fixture_id,score,status,rule_version,input_hash,position,breakdown,warnings)
+select 'arena-player-1','arena-fixture-'||i,5,'ready','report-v3','arena-hash-'||i,'GK','{}','[]'from generate_series(1,7)i;
+do $declare p jsonb;begin
+ p:=kickx_private.arena_team('00000000-0000-0000-0000-000000008101')#>'{players,0}';
+ perform pg_temp.arena_assert(p->>'appearances'='5'and p->>'minutes'='450','Only the latest five numeric-minute appearances qualify');
+ perform pg_temp.arena_assert(p#>>'{stats,goals}'='20'and p#>>'{stats,completed}'='400','Numeric metrics must retain their exact recent sums');
+ perform pg_temp.arena_assert(p#>'{stats,shots}'='null'::jsonb and p#>'{stats,fouls}'='null'::jsonb and p#>'{stats,bigMiss}'='null'::jsonb,'Out-of-range, negative and string metrics must remain missing');
+end $;
 set local role anon;
 select pg_temp.arena_error('select public.kickx_arena_state(''00000000-0000-0000-0000-000000008101'')','42501');
 reset role;

@@ -55,6 +55,7 @@ try{
   await page.getByRole('button',{name:'4x',exact:true}).click();await page.getByRole('button',{name:'일시정지',exact:true}).click();
   await page.getByRole('button',{name:'결과 보기',exact:true}).click();await page.locator('.arena-result-banner.win').waitFor();
   assert.equal(starts,1);assert.equal(state.used,1);assert.equal(state.diamonds,3);
+  await page.waitForFunction(()=>document.querySelector('.arena-diamonds strong')?.textContent==='3');
   assert.match(await page.locator('.arena-diamonds').innerText(),/3/);assert.match(await page.locator('.arena-prize').innerText(),/\+3/);
   await page.getByRole('tab',{name:'선수 평점',exact:true}).click();assert.equal(await page.locator('.arena-ratings>div').count(),22);
   await page.getByRole('tab',{name:'하이라이트',exact:true}).click();assert(await page.locator('.arena-timeline>div').count()>0);
