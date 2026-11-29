@@ -1,2 +1,3 @@
-import {ArenaScreen}from '@/components/kickx/arena';
-export default function ArenaPage(){return <ArenaScreen/>;}
+import {ArenaScreen} from '@/components/kickx/arena';
+export const metadata={title:'아레나'};
+export default function Page(){return <ArenaScreen/>;}

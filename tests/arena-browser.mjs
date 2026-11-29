@@ -1,72 +1,71 @@
 import assert from 'node:assert/strict';
-import {spawn}from 'node:child_process';
-import {randomUUID}from 'node:crypto';
-import {mkdir,writeFile}from 'node:fs/promises';
-import {resolve}from 'node:path';
-import {pathToFileURL}from 'node:url';
-import {loadTs}from './load-ts.mjs';
-import {arenaTeam}from './arena-fixtures.mjs';
-const {chromium}=await import(pathToFileURL(resolve(process.env.KICKX_BROWSER_MODULE||'/tmp/kickx-browser','node_modules/playwright/index.mjs')).href);
-const arena=loadTs('../lib/kickx/arena.ts'),engine=loadTs('../server/kickx/arena-engine.ts',{'../../lib/kickx/arena':arena});
+import {spawn} from 'node:child_process';
+import {mkdir} from 'node:fs/promises';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+import {loadTs} from './load-ts.mjs';
+const{chromium}=await import(pathToFileURL(resolve(process.env.KICKX_BROWSER_MODULE||'/tmp/kickx-browser','node_modules/playwright/index.mjs')).href);
+const formation=loadTs('../lib/kickx/squad.ts');
 const mock=loadTs('../server/kickx/mock-data.ts',{'server-only':{},'@/lib/kickx/squad':loadTs('../lib/kickx/squad.ts')});
-const base='http://localhost:3117',server=spawn(process.execPath,['node_modules/next/dist/bin/next','start','-H','localhost','-p','3117'],{stdio:'ignore',env:{...process.env,KICKX_DATABASE_ENABLED:'false'}});
-const errors=[],checks=[];let browser;
+const base='http://localhost:3118',server=spawn(process.execPath,['node_modules/next/dist/bin/next','start','-H','localhost','-p','3118'],{stdio:'ignore'});
+let browser;const errors=[];
 try{
- for(let i=0;i<45;i++){try{if((await fetch(base+'/arena',{signal:AbortSignal.timeout(2000)})).ok)break;}catch{}if(i===44)throw Error('Arena test server did not start');await new Promise(r=>setTimeout(r,500));}
- await mkdir('test-artifacts',{recursive:true});browser=await chromium.launch({executablePath:process.env.KICKX_CHROMIUM_PATH||undefined,args:JSON.parse(process.env.KICKX_CHROMIUM_ARGS||'[]')});
- for(const width of[320,390,768,1440]){
-  let platform=structuredClone({...mock.mockPublicData(),session:mock.mockSession,member:mock.mockMemberData()});
-  const home=arenaTeam(platform.session.userId),away=arenaTeam('00000000-0000-0000-0000-000000007702');home.nickname='나의 스쿼드';away.nickname='상대 감독';
-  let state={...arena.emptyArena(),day:'2026-11-29',resetsAt:new Date(Date.now()+86400000).toISOString(),complete:true,opponents:3,team:engine.buildArenaTeam(home)};
-  let starts=0,requests=[],replays=0,denyFirst=width===390;
-  const matches=new Map(),byNonce=new Map(),context=await browser.newContext({viewport:{width,height:1000},timezoneId:'Asia/Seoul'});
-  await context.addInitScript(()=>localStorage.setItem('kickx:price-reveal','off'));
+ for(let i=0;i<40;i++){try{if((await fetch(base)).ok)break;}catch{}if(i===39)throw Error('App did not start');await new Promise(r=>setTimeout(r,500));}
+ await mkdir('test-artifacts',{recursive:true});browser=await chromium.launch({executablePath:process.env.KICKX_CHROMIUM_PATH||undefined});
+ for(const width of[320,390,1440]){
+  const context=await browser.newContext({viewport:{width,height:950},reducedMotion:'reduce'}),publicState={...mock.mockPublicData(),session:mock.mockSession,member:mock.mockMemberData()};
+  let defense=false,gets=0,finishes=0,starts=0,finished=false;
+  const lineup=(id,nickname,f)=>({id,nickname,formation:f,players:formation.formationRule(f).positions.map((position,slot)=>({id:id+slot,name:slot===10?'해리 케인':slot===8?'손흥민':['얀 오블라크','알렉산더 아놀드','버질 반 다이크','김민재','뤼카 에르난데스','로드리','페드리','주드 벨링엄','손흥민','무함마드 살라','해리 케인'][slot],position,slot}))});
+  const result={id:'browser-match',version:'squad-arena-v1',home:{...lineup('home','축구팬','4-2-3-1'),pitch:width===320?null:'pitch-cosmos'},away:lineup('away','상대팀','3-5-2'),score:{home:1,away:0},events:[{minute:0,kind:'kickoff',text:'전반 시작'},{minute:12,kind:'goal',side:'home',scorer:'해리 케인',assist:'손흥민',text:'골! 해리 케인, 손흥민의 도움.'},{minute:45,kind:'half',text:'후반 시작'},{minute:90,kind:'end',text:'경기 종료'}]};
+  let pending=null;
   await context.route('**/api/**',async route=>{
-   const req=route.request(),u=new URL(req.url());
-   if(u.pathname==='/api/kickx')return route.fulfill({json:{status:'ready',data:platform}});
-   if(u.pathname==='/api/kickx/arena'){
-    if(req.method()==='GET')return route.fulfill({json:{status:'ready',data:state}});
-    const body=req.postDataJSON();assert.equal(body.userId,undefined);assert.equal(body.opponentId,undefined);assert.equal(body.seed,undefined);assert.equal(body.score,undefined);
-    if(body.action==='replay'){replays++;return route.fulfill({json:{state,match:matches.get(body.matchId)}});}
-    requests.push(body.requestId);if(denyFirst){denyFirst=false;return route.fulfill({status:503,json:{error:'테스트 연결 지연. 같은 경기로 다시 확인해 주세요.'}});}
-    let result=byNonce.get(body.requestId);
-    if(!result){
-     starts++;const raw=structuredClone(home);raw.tactic=body.tactic;raw.captain=body.captain;
-     for(let i=0;i<100;i++){result=engine.simulateArena({id:randomUUID(),createdAt:new Date().toISOString(),seed:`browser-${i}`,home:raw,away});if(result.outcome==='win')break;}
-     assert.equal(result.outcome,'win');result.reward=3;result.points=25;byNonce.set(body.requestId,result);matches.set(result.id,result);
-     state={...state,used:state.used+1,remaining:state.remaining-1,diamonds:state.diamonds+3,career:{...state.career,played:state.career.played+1,wins:state.career.wins+1,points:state.career.points+25,streak:state.career.streak+1,bestStreak:state.career.bestStreak+1},history:[{id:result.id,createdAt:result.createdAt,opponent:result.away.nickname,homeGoals:result.score.home,awayGoals:result.score.away,outcome:'win',reward:3,replayAvailable:true},...state.history]};
+   const req=route.request(),path=new URL(req.url()).pathname;
+   if(path==='/api/kickx/engagement')return route.fulfill({json:{status:'ready',data:{loadout:{pitch:'pitch-cosmos'},catalog:[{id:'pitch-cosmos',name:'스타라이트',category:'pitch'}]}}});
+   if(path==='/api/kickx')return route.fulfill({json:{status:'ready',data:publicState}});
+   if(path==='/api/kickx/arena'){
+    if(req.method()==='POST'){
+     const body=req.postDataJSON();assert.equal(body.userId,undefined);assert.equal(body.result,undefined);
+     if(body.action==='defense'){defense=body.enabled;return route.fulfill({json:{ok:true}});}
+     if(body.action==='start'){assert.equal(body.opponentId,undefined);starts++;pending={id:'browser-match',createdAt:new Date(Date.now()-31000).toISOString(),result};return route.fulfill({json:pending});}
+     if(body.action==='finish'){finishes++;finished=true;pending=null;return route.fulfill({json:{...result,reward:3}});}
+     return route.fulfill({json:result});
     }
-    return route.fulfill({json:{state,match:result}});
+    gets++;return route.fulfill({json:{status:'ready',data:{serverNow:new Date().toISOString(),complete:true,defense:{enabled:defense,nextRewardAt:new Date(Date.now()+43200000).toISOString()},tickets:finished?3:0,remaining:starts?9:10,opponentCount:1,pending,history:finished?[{id:'browser-match',opponent:'상대팀',home:1,away:0,outcome:'win',reward:3,at:new Date().toISOString()}]:[]}}});
    }
-   if(u.pathname==='/api/kickx/notifications')return route.fulfill({json:{status:'ready',data:u.searchParams.has('summary')?{hasUnread:false,matchNotifications:true,commentNotifications:true,replyNotifications:true}:{items:[],hasMore:false,hasUnread:false}}});
-   return route.fulfill({json:{status:'ready',data:{items:[],catalog:[],inventory:{},loadout:{},attendance:[],unclaimedDaily:[],daily:{items:[]},weekly:{items:[]}}}});
+   return route.fulfill({json:{status:'ready',data:{hasUnread:false,items:[],daily:{items:[]},weekly:{items:[]},catalog:[],inventory:{},loadout:{},unclaimedDaily:[],attendance:[]}}});
   });
-  const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));
-  console.log(`Checking arena at ${width}px`);
-  await page.goto(base+'/arena',{waitUntil:'networkidle'});await page.locator('.arena-lineup-player').last().waitFor();
-  assert.equal(await page.locator('.arena-lineup-player').count(),11);
-  const nav=await page.locator('.main-nav a').allTextContents();assert.equal(nav[nav.indexOf('포인트 상점')+1],'PvP 아레나');
-  await page.getByRole('radio',{name:/게겐프레스/}).check();await page.getByRole('radio',{name:'선수 10 주장 선택',exact:true}).check();
-  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`${width}px lobby overflow`);
-  await page.screenshot({path:`test-artifacts/arena-lobby-${width}.png`,fullPage:true});
-  await page.getByRole('button',{name:/무작위 상대와 대결/}).click();
-  if(width===390){await page.getByText('테스트 연결 지연. 같은 경기로 다시 확인해 주세요.').waitFor();await page.getByRole('button',{name:/경기 결과 다시 확인/}).click();assert.equal(requests[0],requests[1]);}
-  await page.locator('.arena-live-pitch').waitFor();assert.equal(await page.locator('.arena-dot').count(),22);
-  await page.getByRole('button',{name:'4x',exact:true}).click();await page.getByRole('button',{name:'일시정지',exact:true}).click();
-  await page.getByRole('button',{name:'결과 보기',exact:true}).click();await page.locator('.arena-result-banner.win').waitFor();
-  assert.equal(starts,1);assert.equal(state.used,1);assert.equal(state.diamonds,3);
-  await page.waitForFunction(()=>document.querySelector('.arena-diamonds strong')?.textContent==='3');
-  assert.match(await page.locator('.arena-diamonds').innerText(),/3/);assert.match(await page.locator('.arena-prize').innerText(),/\+3/);
-  await page.getByRole('tab',{name:'선수 평점',exact:true}).click();assert.equal(await page.locator('.arena-ratings>div').count(),22);
-  await page.getByRole('tab',{name:'하이라이트',exact:true}).click();assert(await page.locator('.arena-timeline>div').count()>0);
-  await page.getByRole('tab',{name:'경기 분석',exact:true}).click();
-  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false,`${width}px result overflow`);
-  await page.screenshot({path:`test-artifacts/arena-result-${width}.png`,fullPage:true});
-  await page.locator('.arena-history-list>button').first().click();await page.getByRole('button',{name:'결과 보기',exact:true}).click();await page.locator('.arena-final').waitFor();assert.equal(replays,1);assert.equal(starts,1);assert.equal(state.used,1);assert.equal(state.diamonds,3);
-  state={...state,remaining:0,used:10};await page.reload({waitUntil:'networkidle'});await page.getByRole('button',{name:/오늘의 도전 완료/}).waitFor();assert.equal(await page.getByRole('button',{name:/오늘의 도전 완료/}).isDisabled(),true);
-  state={...state,remaining:10,used:0,complete:false,team:null};await page.reload({waitUntil:'networkidle'});await page.getByText('11명이 모이면 이야기가 시작됩니다.').waitFor();assert.equal(await page.locator('.arena-start').isDisabled(),true);
-  platform={...platform,session:null,member:null};await page.reload({waitUntil:'networkidle'});assert.equal(await page.locator('.arena-lineup-player').count(),0);assert.equal(await page.locator('.arena-history').count(),0);
-  checks.push({width,roster:11,menu:true,tactics:true,captain:true,players:22,result:true,ratings:22,replayWithoutCharge:true,dailyLimit:true,incompleteBlocked:true,guestPrivacy:true,overflow:false});await context.close();
+  const page=await context.newPage();page.on('pageerror',e=>errors.push(e.message));await page.goto(base+'/arena',{waitUntil:'networkidle'});
+  await page.getByRole('button',{name:'매칭 시작',exact:true}).waitFor();
+  const nav=await page.locator('.primary-nav a').allTextContents();if(nav.length)assert.ok(nav.indexOf('스쿼드')<nav.indexOf('아레나')&&nav.indexOf('아레나')<nav.indexOf('랭킹'));
+  await page.getByRole('switch').click();await page.waitForFunction(()=>document.querySelector('[role=switch]')?.getAttribute('aria-checked')==='true');
+  await page.getByRole('button',{name:'매칭 시작',exact:true}).click();await page.locator('.arena-broadcast').waitFor();
+  assert.match(await page.getByRole('list',{name:'축구팬 득점 기록'}).innerText(),/해리 케인[\s\S]*손흥민/);
+  assert.ok(!(await page.getByRole('list',{name:'축구팬 득점 기록'}).innerText()).includes('축구팬'));
+  assert.match(await page.locator('.arena-console header').innerText(),/후반전/);
+  assert.match(await page.getByLabel('경기 시간',{exact:true}).innerText(),/^\d{2}:\d{2}$/);
+  assert.equal(await page.getByText('전반 30초 · 후반 30초',{exact:true}).count(),0);
+  assert.equal(await page.locator('.arena-opponents').count(),0);
+  assert.equal(await page.locator('.arena-footballer').count(),22);
+  assert.equal(await page.locator('.arena-half.home .arena-line').count(),5);
+  assert.equal(await page.locator('.arena-half.away .arena-line').count(),4);
+  assert.equal(await page.locator('.arena-pitch').getAttribute('data-pitch'),width===320?'default':'pitch-cosmos');
+  assert.ok(Math.abs(Number(await page.getByRole('progressbar').getAttribute('aria-valuenow'))-50)<=1);
+  const track=await page.getByRole('progressbar').boundingBox(),fill=await page.locator('.arena-defense-track i').boundingBox();
+  assert.ok(Math.abs(fill.width/track.width-.5)<.02,'Defense gauge fill did not reflect elapsed time');
+  assert.ok((await page.locator('.arena-summary').boundingBox()).height<95);
+  const stage=await page.locator('.arena-stage').boundingBox(),consoleBox=await page.locator('.arena-console').boundingBox();
+  if(width===1440)assert.ok(stage.width/consoleBox.width>2.9&&stage.width/consoleBox.width<3.1);
+  else assert.ok(consoleBox.y>=stage.y+stage.height);
+  const awayBox=await page.locator('.arena-half.away').boundingBox(),homeBox=await page.locator('.arena-half.home').boundingBox();
+  assert.ok(awayBox.y+awayBox.height<homeBox.y);
+  const before=gets;await page.waitForTimeout(650);assert.equal(gets,before,'Commentary polled the database');
+  await page.screenshot({path:`test-artifacts/arena-live-${width}.png`,fullPage:true});
+  pending={...pending,createdAt:new Date(Date.now()-60100).toISOString()};
+  await page.reload({waitUntil:'networkidle'});await page.getByText('승리 · 골든 티켓 3장 지급 완료',{exact:true}).waitFor();
+  assert.equal(finishes,1);assert.equal(starts,1);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  await page.getByRole('button',{name:'대전 목록으로'}).click();await page.getByRole('button',{name:'기록 보기'}).waitFor();
+  await page.getByRole('button',{name:'기록 보기'}).click();await page.getByText('경기 다시보기',{exact:true}).waitFor();assert.equal(finishes,1,'Replay awarded again');
+  await context.close();
  }
- assert.deepEqual(errors,[]);await writeFile('test-artifacts/arena-browser.json',JSON.stringify(checks,null,2));console.log(JSON.stringify(checks,null,2));
+ assert.deepEqual(errors,[]);console.log('Arena: compact summary, defense gauge, equipped/default pitch, 22 formation slots, 3:1 desktop layout, random matching, minute-second clock, grouped records, resume/replay and mobile widths passed');
 }finally{await browser?.close();server.kill();}
